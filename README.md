@@ -56,6 +56,7 @@ matches); there is also a ghost suggestion (accept with →) and a hint line.
 | `/zapret update-hosts` | update the system `hosts` file (like `service.bat` → *Update Hosts File*) |
 | `/zapret test` | run tests, find the best config |
 | `/zapret update` | update (git pull) |
+| `/zapret domainlists` | open domain lists editor |
 
 ### tg-ws-proxy
 | Command | Description |
