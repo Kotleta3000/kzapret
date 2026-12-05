@@ -7,7 +7,7 @@ import datetime
 import sys
 import traceback
 
-from . import commands, config, firstrun, paths, updates
+from . import commands, config, firstrun, logger, paths, updates
 from .app import KzapretApp
 from .i18n import set_lang, t
 
@@ -98,6 +98,7 @@ def _run() -> None:
 
 def main() -> None:
     try:
+        logger.start_session()
         _run()
     except KeyboardInterrupt:
         pass

@@ -1,6 +1,7 @@
 """Все пути kzapret завязаны на корневую папку установки (там же лежит launcher)."""
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -29,6 +30,7 @@ GAME_FILTER_FLAG = ZAPRET_UTILS / "game_filter.enabled"
 IPSET_FILE = ZAPRET_LISTS / "ipset-all.txt"
 DOMAINS_FILE = ZAPRET_LISTS / "list-general.txt"
 IPSET_BACKUP = ZAPRET_LISTS / "ipset-all.txt.backup"
+YOUTUBE_WS_FILE = ZAPRET_UTILS / "youtube_ws.enabled"
 TEST_SCRIPT = ZAPRET_UTILS / "test zapret.ps1"
 TARGETS_FILE = ZAPRET_UTILS / "targets.txt"
 TEST_RESULTS_DIR = ZAPRET_UTILS / "test results"
@@ -39,6 +41,11 @@ IPSET_SERVICE_URL = (
     "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube"
     "/refs/heads/main/.service/ipset-service.txt"
 )
+HOSTS_SERVICE_URL = (
+    "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube"
+    "/refs/heads/main/.service/hosts"
+)
+HOSTS_FILE = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "drivers" / "etc" / "hosts"
 ZAPRET_VERSION_URL = (
     "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube"
     "/main/.service/version.txt"

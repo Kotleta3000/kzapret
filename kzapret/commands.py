@@ -9,14 +9,18 @@ from typing import List, Tuple
 # (command, args, english description) - single source for /help and completion.
 COMMANDS: List[Tuple[str, str, str]] = [
     ("/help", "", "show this command list"),
-    ("/zapret start", "[config]", "start zapret (default: auto config)"),
+    ("/zapret start", "[strategy]", "start zapret (default: auto strategy; Tab lists all general*.bat)"),
     ("/zapret stop", "", "stop zapret (winws)"),
     ("/zapret restart", "", "restart zapret"),
     ("/zapret status", "", "zapret state and current config"),
     ("/zapret list", "", "list available configs"),
-    ("/zapret config", "<config>", "set auto config (and restart)"),
+    ("/zapret config", "<strategy>", "set auto strategy (and restart; Tab lists all general*.bat)"),
     ("/zapret gamefilter", "<off|tcp|udp|all>", "game filter for games (ports >1023)"),
     ("/zapret ipset", "<on|off>", "ipset filter (full list / off)"),
+    ("/zapret youtube-ws", "[mode]", "YouTube WS profile for video loading (disabled|ws-fake|ws-disorder|ws-disorder2)"),
+    ("/zapret diag", "[strategy]", "diagnose a crashing zapret: preflight checks + --debug=1 run, written to logs/zapret.log"),
+    ("/zapret update-ipset", "", "download the latest ipset list (like service.bat -> Update IPSet List)"),
+    ("/zapret update-hosts", "", "update the hosts file (Telegram web / Discord voice)"),
     ("/zapret domainlists", "", "edit domain lists (opens a separate window)"),
     ("/zapret autotest", "<on|off>", "test the config at system start (needs autostart)"),
     ("/zapret test", "", "run tests, find the best config"),
@@ -52,6 +56,7 @@ ENUM_ARGS = {
     "/zapret gamefilter": ["off", "tcp", "udp", "all"],
     "/zapret ipset": ["on", "off"],
     "/zapret autotest": ["on", "off"],
+    "/zapret youtube-ws": ["disabled", "ws-fake", "ws-disorder", "ws-disorder2"],
     "/kzapret autostart": ["on", "off", "status"],
     "/kzapret lang": ["en", "ru"],
     "/tg-ws-proxy secret": ["new"],
@@ -70,10 +75,47 @@ def normalize(value: str) -> str:
     return head + (" " + parts[1] if len(parts) > 1 else "")
 
 
-def completions(configs: List[str]) -> List[str]:
-    """All candidate strings for completion (including config names)."""
+# Команды, чей аргумент — имя стратегии (батник general*.bat)
+CONFIG_COMMANDS = ("/zapret start", "/zapret config")
+
+
+def _split_config_command(norm: str):
+    """'/zapret start "gen' -> ('/zapret start', 'gen'); не про стратегии -> None."""
+    low = norm.lower()
+    for base in CONFIG_COMMANDS:
+        if low == base or low.startswith(base + " "):
+            frag = norm[len(base):].lstrip().lstrip('"').strip()
+            return base, frag
+    return None
+
+
+def is_config_command(value: str) -> bool:
+    """Ввод вида `/zapret start|config [фрагмент]` — аргумент это стратегия."""
+    return _split_config_command(normalize(value)) is not None
+
+
+def _config_matches(frag: str, configs: List[str]) -> List[str]:
+    """Стратегии по началу имени (без учёта регистра, кавычек и `.bat`)."""
+    f = frag.strip('"').lower()
+    out = [c for c in configs
+           if c.lower().startswith(f) or c.lower().removesuffix(".bat").startswith(f)]
+    if not out and f:  # запасной вариант: вхождение в любом месте имени
+        out = [c for c in configs if f in c.lower()]
+    return out
+
+
+def completions(configs: List[str], value: str = "") -> List[str]:
+    """Кандидаты для автодополнения.
+
+    Для `/zapret start|config <фрагмент>` — все подходящие стратегии (аргумент в кавычках,
+    т.к. в именах есть пробелы и скобки). Иначе — команды и перечислимые значения.
+    """
+    parsed = _split_config_command(normalize(value))
+    if parsed:
+        base, frag = parsed
+        return [f'{base} "{c}"' for c in _config_matches(frag, configs)]
     out: List[str] = list(_CANON)
-    for base in ("/zapret config", "/zapret start"):
+    for base in CONFIG_COMMANDS:
         for cfg in configs:
             out.append(f'{base} "{cfg}"')
     for base, vals in ENUM_ARGS.items():
@@ -86,8 +128,9 @@ def best_suggestion(value: str, configs: List[str]) -> str | None:
     """First candidate that starts with value (for inline ghost completion)."""
     if not value:
         return None
-    low = normalize(value).lower()
-    for cand in completions(configs):
+    norm = normalize(value)
+    low = norm.lower()
+    for cand in completions(configs, value):
         if cand.lower().startswith(low) and cand.lower() != low:
             return cand
     return None
@@ -98,7 +141,10 @@ def hints(value: str, configs: List[str]) -> List[str]:
     norm = normalize(value).lower()
     if not norm:
         return [c for c, _, _ in COMMANDS[:6]]
-    matches = [c for c in completions(configs) if c.lower().startswith(norm)]
+    if _split_config_command(normalize(value)):
+        # аргумент — стратегия: показываем сами имена (до 6)
+        return [c.split('"')[1] for c in completions(configs, value)[:6]]
+    matches = [c for c in completions(configs, value) if c.lower().startswith(norm)]
     seen: List[str] = []
     for m in matches:
         key = " ".join(m.split(" ")[:2])

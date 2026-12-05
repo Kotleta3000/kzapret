@@ -38,11 +38,11 @@ _RU = {
         "Конфиг не найден: {name}. /zapret list.",
     "Start zapret: {name}": "Запуск zapret: {name}",
     "zapret stopped (code {rc}).": "zapret остановлен (код {rc}).",
-    "Specify: start|stop|restart|status|list|config|gamefilter|ipset|domainlists|autotest|test|update":
-        "Уточните: start|stop|restart|status|list|config|gamefilter|ipset|domainlists|autotest|test|update",
+    "Specify: start|stop|restart|status|list|config|gamefilter|youtube-ws|ipset|update-ipset|update-hosts|domainlists|autotest|test|diag|update":
+        "Уточните: start|stop|restart|status|list|config|gamefilter|youtube-ws|ipset|update-ipset|update-hosts|domainlists|autotest|test|diag|update",
     "zapret stopped.": "zapret остановлен.",
-    "zapret: {state} | config: {cfg} | gamefilter: {gf} | ipset: {ip} | pid: {pid}":
-        "zapret: {state} | конфиг: {cfg} | gamefilter: {gf} | ipset: {ip} | pid: {pid}",
+    "zapret: {state} | config: {cfg} | gamefilter: {gf} | ipset: {ip} | youtube-ws: {yt} | pid: {pid}":
+        "zapret: {state} | конфиг: {cfg} | gamefilter: {gf} | ipset: {ip} | youtube-ws: {yt} | pid: {pid}",
     "Auto config: {name}": "Авто-конфиг: {name}",
     "Usage: /zapret gamefilter <off|tcp|udp|all>":
         "Использование: /zapret gamefilter <off|tcp|udp|all>",
@@ -115,12 +115,20 @@ _RU = {
     "Unknown kzapret subcommand: {sub}": "Неизвестная подкоманда kzapret: {sub}",
     # --- command descriptions (/help) ---
     "show this command list": "список команд",
-    "start zapret (default: auto config)": "запуск zapret (по умолчанию авто-конфиг)",
+    "start zapret (default: auto strategy; Tab lists all general*.bat)":
+        "запуск zapret (по умолчанию авто-стратегия; Tab - все general*.bat)",
     "stop zapret (winws)": "остановка zapret (winws)",
+    "YouTube WS profile for video loading (disabled|ws-fake|ws-disorder|ws-disorder2)":
+        "профиль YouTube WS для загрузки видео (disabled|ws-fake|ws-disorder|ws-disorder2)",
+    "download the latest ipset list (like service.bat -> Update IPSet List)":
+        "скачать свежий ipset-список (как service.bat -> Update IPSet List)",
+    "update the hosts file (Telegram web / Discord voice)":
+        "обновить файл hosts (веб-Telegram / голос Discord)",
     "restart zapret": "перезапуск zapret",
     "zapret state and current config": "состояние zapret и текущий конфиг",
     "list available configs": "список доступных конфигов",
-    "set auto config (and restart)": "выбор авто-конфига (и перезапуск)",
+    "set auto strategy (and restart; Tab lists all general*.bat)":
+        "выбор авто-стратегии (и перезапуск; Tab - все general*.bat)",
     "game filter for games (ports >1023)": "game filter для игр (порты >1023)",
     "ipset filter (full list / off)": "ipset-фильтр (полный список / выкл)",
     "run tests, find the best config": "тесты, поиск лучшего конфига",
@@ -254,6 +262,34 @@ _RU = {
         "Автотест: лучший конфиг не найден, оставляю {name}.",
     "Autotest: no best config found and no auto config set.":
         "Автотест: лучший конфиг не найден, авто-конфиг не задан.",
+    # --- youtube-ws / ipset / hosts / ошибки запуска ---
+    "Failed to start zapret: {exc}": "Не удалось запустить zapret: {exc}",
+    "YouTube WS: {mode}": "YouTube WS: {mode}",
+    "Available modes: {modes}": "Доступные режимы: {modes}",
+    "Usage: /zapret youtube-ws <mode>": "Использование: /zapret youtube-ws <режим>",
+    "Unknown YouTube WS mode: {mode}. Available: {modes}":
+        "Неизвестный режим YouTube WS: {mode}. Доступно: {modes}",
+    "Could not save the YouTube WS setting: {exc}":
+        "Не удалось сохранить настройку YouTube WS: {exc}",
+    "Restarting zapret to apply the change...": "Перезапуск zapret для применения...",
+    "Applies on next zapret start.": "Применится при следующем запуске zapret.",
+    "Updating ipset list...": "Обновление ipset-списка...",
+    "ipset update failed: {exc}": "Обновление ipset не удалось: {exc}",
+    "ipset list updated (status: {status}).": "ipset-список обновлён (статус: {status}).",
+    "Updating hosts file...": "Обновление файла hosts...",
+    "hosts update failed: {exc}": "Обновление hosts не удалось: {exc}",
+    "hosts file updated.": "Файл hosts обновлён.",
+    "hosts file is already up to date.": "Файл hosts уже актуален.",
+    "zapret exited right after start without any output.":
+        "zapret завершился сразу после запуска и ничего не вывел.",
+    "Run /zapret diag for details. Logs: {path}":
+        "Подробности: /zapret diag. Логи: {path}",
+    "Diagnostics for {name} (--debug=1, up to 12 s)...":
+        "Диагностика {name} (--debug=1, до 12 с)...",
+    "Diagnostics failed: {exc}": "Диагностика не удалась: {exc}",
+    "Diagnostics finished. Full log: {path}": "Диагностика завершена. Полный лог: {path}",
+    "diagnose a crashing zapret: preflight checks + --debug=1 run, written to logs/zapret.log":
+        "диагностика падения zapret: предпроверка + запуск с --debug=1, пишется в logs/zapret.log",
     # --- console (__main__) ---
     "[!] Warning: no administrator rights. winws (zapret) requires admin.":
         "[!] Внимание: нет прав администратора. winws (zapret) требует админ-прав.",

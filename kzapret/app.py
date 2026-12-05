@@ -15,7 +15,8 @@ from textual.containers import Horizontal, Vertical
 from textual.suggester import Suggester
 from textual.widgets import Input, RichLog, Static
 
-from . import autostart, autotest, commands, config, proxy_manager, updates, zapret_manager
+from . import autostart, autotest, commands, config, logger, proxy_manager, updates, zapret_manager
+from . import paths
 from .domainlists_screen import DomainListsScreen
 from .i18n import set_lang, t
 
@@ -70,10 +71,15 @@ class CommandInput(Input):
             base = commands.normalize(self.value).lower()
             if not base:
                 return
-            self._matches = [
-                c for c in commands.completions(self._app_ref.configs)
-                if c.lower().startswith(base)
-            ]
+            if commands.is_config_command(self.value):
+                # `/zapret start|config <фрагмент>`: свежий список general*.bat, фильтр по фрагменту
+                self._app_ref.refresh_configs()
+                self._matches = commands.completions(self._app_ref.configs, self.value)
+            else:
+                self._matches = [
+                    c for c in commands.completions(self._app_ref.configs, self.value)
+                    if c.lower().startswith(base)
+                ]
             self._mi = -1
         if not self._matches:
             return
@@ -114,6 +120,10 @@ class KzapretApp(App):
         self.proxy = proxy_manager.ProxyRuntime()
         self.configs: List[str] = zapret_manager.list_configs()
 
+    def refresh_configs(self) -> None:
+        """Перечитать список стратегий (general*.bat) из папки zapret."""
+        self.configs = zapret_manager.list_configs()
+
     # ---------- layout ----------
     def compose(self) -> ComposeResult:
         with Vertical():
@@ -130,14 +140,27 @@ class KzapretApp(App):
         self.query_one("#proxy", RichLog).border_title = "tg-ws-proxy"
         self.query_one("#system", RichLog).border_title = "kzapret"
         self.query_one("#cmd", Input).focus()
+        commands.ENUM_ARGS["/zapret youtube-ws"] = zapret_manager.youtube_ws_modes()
         self.sys(t("kzapret ready. Type /help for commands."))
         if self._autostart:
             self._spawn(self._autostart_both())
 
     # ---------- output ----------
+    _LOG_FILES = {"system": "kzapret", "zapret": "zapret", "proxy": "proxy"}
+
     def _log(self, widget_id: str, text: str, style: Optional[str] = None) -> None:
+        # копия в logs/<файл>.log (ошибки - уровнем ERROR), даже если панель не отрисовалась
+        try:
+            lg = logger.get(self._LOG_FILES.get(widget_id, "kzapret"))
+            lg.log(40 if style == ST_ERR else 30 if style == ST_WARN else 20, text)
+        except Exception:  # noqa: BLE001
+            pass
         rl = self.screen_stack[0].query_one(f"#{widget_id}", RichLog)
         rl.write(Text(text, style=style) if style else text)
+
+    def _handle_exception(self, error: Exception) -> None:
+        logger.exception("Unhandled exception in the app", error)
+        super()._handle_exception(error)
 
     def zlog(self, line: str) -> None:
         self._log("zapret", line)
@@ -251,7 +274,10 @@ class KzapretApp(App):
         if not raw:
             return
         self.sys(f"> {raw}", style=ST_ECHO)
-        await self.dispatch(raw)
+        try:
+            await self.dispatch(raw)
+        except Exception as exc:  # noqa: BLE001  - команда не должна ронять весь TUI
+            self.sys_err(t("Error: {exc}", exc=repr(exc)))
 
     # ---------- command dispatch ----------
     async def dispatch(self, raw: str) -> None:
@@ -294,27 +320,37 @@ class KzapretApp(App):
 
     # ---------- zapret ----------
     async def _zapret_start(self, cfg_name: Optional[str]) -> None:
-        name = cfg_name or self.cfg.zapret.get("auto_config")
-        if not name:
+        wanted = cfg_name or self.cfg.zapret.get("auto_config")
+        if not wanted:
             self.sys_err(t("No zapret config set. Use /zapret list and /zapret config <name>."))
             return
-        if name not in self.configs:
-            self.sys_err(t("Config not found: {name}. Use /zapret list.", name=name))
+        self.refresh_configs()
+        name = zapret_manager.resolve_config(wanted, self.configs)
+        if not name:
+            self.sys_err(t("Config not found: {name}. Use /zapret list.", name=wanted))
             return
         self.sys(t("Start zapret: {name}", name=name))
-        await self.zapret.start(name, self.zlog, on_exit=self._zapret_exit)
+        try:
+            await self.zapret.start(name, self.zlog, on_exit=self._zapret_exit)
+        except Exception as exc:  # noqa: BLE001
+            self.sys_err(t("Failed to start zapret: {exc}", exc=exc))
 
     def _zapret_exit(self, rc: Optional[int]) -> None:
         self.sys(t("zapret stopped (code {rc}).", rc=rc), style=ST_WARN)
+        if rc not in (0, None) and self.zapret.uptime < 15:
+            if self.zapret.output_lines == 0:
+                self.sys_err(t("zapret exited right after start without any output."))
+            self.sys_err(t("Run /zapret diag for details. Logs: {path}", path=str(paths.LOG_DIR / "zapret.log")))
 
     async def _cmd_zapret(self, args: List[str]) -> None:
         if not args:
-            self.sys_err(t("Specify: start|stop|restart|status|list|config|gamefilter|ipset|domainlists|autotest|test|update"))
+            self.sys_err(t("Specify: start|stop|restart|status|list|config|gamefilter|youtube-ws|ipset|update-ipset|update-hosts|domainlists|autotest|test|diag|update"))
             return
         sub = args[0].lower()
         rest = args[1:]
         if sub == "start":
-            await self._zapret_start(rest[0] if rest else None)
+            # имена стратегий с пробелами/скобками: принимаем и в кавычках, и без них
+            await self._zapret_start(" ".join(rest) if rest else None)
         elif sub == "stop":
             await self.zapret.stop()
             self.sys(t("zapret stopped."))
@@ -323,14 +359,15 @@ class KzapretApp(App):
             await self._zapret_start(None)
         elif sub == "status":
             state = t("running") if self.zapret.running else t("stopped")
-            self.sys(t("zapret: {state} | config: {cfg} | gamefilter: {gf} | ipset: {ip} | pid: {pid}",
+            self.sys(t("zapret: {state} | config: {cfg} | gamefilter: {gf} | ipset: {ip} | youtube-ws: {yt} | pid: {pid}",
                        state=state,
                        cfg=self.zapret.current_config or self.cfg.zapret.get("auto_config"),
                        gf=zapret_manager.get_gamefilter(),
                        ip=zapret_manager.get_ipset_status(),
+                       yt=zapret_manager.get_youtube_ws(),
                        pid=self.zapret.proc.pid))
         elif sub == "list":
-            self.configs = zapret_manager.list_configs()
+            self.refresh_configs()
             auto = self.cfg.zapret.get("auto_config")
             for c in self.configs:
                 mark = "  <- auto" if c == auto else ""
@@ -339,9 +376,11 @@ class KzapretApp(App):
             if not rest:
                 self.sys_err(t("No zapret config set. Use /zapret list and /zapret config <name>."))
                 return
-            name = " ".join(rest)
-            if name not in self.configs:
-                self.sys_err(t("Config not found: {name}. Use /zapret list.", name=name))
+            self.refresh_configs()
+            typed = " ".join(rest)
+            name = zapret_manager.resolve_config(typed, self.configs)
+            if not name:
+                self.sys_err(t("Config not found: {name}. Use /zapret list.", name=typed))
                 return
             self.cfg.zapret["auto_config"] = name
             self.cfg.save()
@@ -362,10 +401,34 @@ class KzapretApp(App):
                 await self.zapret.stop()
                 await self._zapret_start(None)
         elif sub == "ipset":
+            if rest and rest[0].lower() == "update":
+                self.sys(t("Updating ipset list..."))
+                self._spawn(self._update_ipset())
+                return
             if not rest or rest[0].lower() not in ("on", "off"):
                 self.sys_err(t("Usage: /zapret ipset <on|off>"))
                 return
             self._spawn(self._apply_ipset(rest[0].lower() == "on"))
+        elif sub == "diag":
+            self.refresh_configs()
+            wanted = " ".join(rest) if rest else (self.zapret.current_config
+                                                  or self.cfg.zapret.get("auto_config"))
+            name = zapret_manager.resolve_config(wanted or "", self.configs)
+            if not name:
+                self.sys_err(t("Config not found: {name}. Use /zapret list.", name=wanted or "-"))
+                return
+            if self.zapret.running:
+                await self.zapret.stop()
+            self.sys(t("Diagnostics for {name} (--debug=1, up to 12 s)...", name=name))
+            self._spawn(self._run_diag(name))
+        elif sub == "update-ipset":
+            self.sys(t("Updating ipset list..."))
+            self._spawn(self._update_ipset())
+        elif sub == "update-hosts":
+            self.sys(t("Updating hosts file..."))
+            self._spawn(self._update_hosts())
+        elif sub == "youtube-ws":
+            await self._cmd_youtube_ws(rest)
         elif sub == "domainlists":
             self.push_screen(DomainListsScreen(), self._domainlists_closed)
         elif sub == "autotest":
@@ -393,7 +456,7 @@ class KzapretApp(App):
     async def _restart_current(self) -> None:
         name = self.zapret.current_config
         await self.zapret.stop()
-        await self._zapret_start(name)
+        await self._zapret_start(name)  # None -> auto config
 
     def _cmd_autotest(self, rest: List[str]) -> None:
         mode = rest[0].lower() if rest else "status"
@@ -413,6 +476,63 @@ class KzapretApp(App):
             self.sys(t("Autotest: {state}", state=t("enabled") if on else t("disabled")))
         else:
             self.sys_err(t("Usage: /zapret autotest <on|off>"))
+
+    async def _run_diag(self, name: str) -> None:
+        try:
+            await zapret_manager.diagnose(name, self.zlog)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("diag failed", exc)
+            self.sys_err(t("Diagnostics failed: {exc}", exc=exc))
+            return
+        self.sys_ok(t("Diagnostics finished. Full log: {path}", path=str(paths.LOG_DIR / "zapret.log")))
+
+    async def _cmd_youtube_ws(self, rest: List[str]) -> None:
+        modes = zapret_manager.youtube_ws_modes()
+        current = zapret_manager.get_youtube_ws()
+        if not rest:
+            self.sys(t("YouTube WS: {mode}", mode=current))
+            self.sys(t("Available modes: {modes}", modes=", ".join(modes)), style="#cfcfcf")
+            self.sys(t("Usage: /zapret youtube-ws <mode>"), style="#cfcfcf")
+            return
+        try:
+            mode = zapret_manager.set_youtube_ws(rest[0])
+        except ValueError:
+            self.sys_err(t("Unknown YouTube WS mode: {mode}. Available: {modes}",
+                           mode=rest[0], modes=", ".join(modes)))
+            return
+        except OSError as exc:
+            self.sys_err(t("Could not save the YouTube WS setting: {exc}", exc=exc))
+            return
+        self.sys_ok(t("YouTube WS: {mode}", mode=mode))
+        if self.zapret.running:
+            self.sys(t("Restarting zapret to apply the change..."))
+            await self._restart_current()
+        else:
+            self.sys(t("Applies on next zapret start."))
+
+    async def _update_ipset(self) -> None:
+        try:
+            status = await asyncio.to_thread(zapret_manager.update_ipset, self.sys)
+        except Exception as exc:  # noqa: BLE001
+            self.sys_err(t("ipset update failed: {exc}", exc=exc))
+            return
+        self.cfg.zapret["ipset"] = "on"
+        self.cfg.save()
+        self.sys_ok(t("ipset list updated (status: {status}).", status=status))
+        if self.zapret.running:
+            self.sys(t("Restarting zapret to apply the changes..."))
+            await self._restart_current()
+
+    async def _update_hosts(self) -> None:
+        try:
+            result = await asyncio.to_thread(zapret_manager.update_hosts, self.sys)
+        except Exception as exc:  # noqa: BLE001
+            self.sys_err(t("hosts update failed: {exc}", exc=exc))
+            return
+        if result == "updated":
+            self.sys_ok(t("hosts file updated."))
+        else:
+            self.sys_ok(t("hosts file is already up to date."))
 
     async def _apply_ipset(self, on: bool) -> None:
         self.sys(t("Changing ipset..."))
@@ -440,7 +560,7 @@ class KzapretApp(App):
 
     async def _update_zapret(self) -> None:
         ok = await asyncio.to_thread(updates.update_zapret, self.sys)
-        self.configs = zapret_manager.list_configs()
+        self.refresh_configs()
         self.sys_ok(t("zapret updated.")) if ok else self.sys_err(t("zapret update failed."))
 
     # ---------- tg-ws-proxy ----------

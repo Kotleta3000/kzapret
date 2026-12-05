@@ -1,6 +1,6 @@
 """Управляемый дочерний процесс с захватом вывода построчно в callback.
 
-Используется и для winws.exe (zapret), и для headless tg-ws-proxy.
+Используется и для winws2.exe/winws.exe (zapret), и для headless tg-ws-proxy.
 """
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ class ManagedProcess:
                 on_exit(rc)
 
     async def stop(self) -> None:
-        # Сначала убиваем по имени (winws.exe переживает kill родительского cmd)
+        # Сначала убиваем по имени (winws2.exe/winws.exe переживает kill родительского cmd)
         for nm in self._kill_names:
             await _taskkill(nm)
         if self._proc and self._proc.returncode is None:
