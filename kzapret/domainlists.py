@@ -1,19 +1,12 @@
 """Редактирование списков доменов zapret/lists/*.txt (без привязки к UI)."""
 from __future__ import annotations
 
-import os
-import shutil
-import stat
-import subprocess
-import sys
-import tempfile
+import urllib.parse
 from pathlib import Path
 from typing import List
 
-from . import paths
+from . import net, paths
 from .i18n import t
-
-_NO_WINDOW = 0x08000000
 
 # ipset-all.txt управляется командой /zapret ipset (on/off, заглушка/полный список),
 # поэтому руками его не правим и не сбрасываем.
@@ -94,44 +87,19 @@ def delete(name: str, number: int) -> str:
     return removed
 
 
-def _rm_readonly(func, path, _exc) -> None:
-    # .git содержит read-only файлы - на Windows их надо разблокировать перед удалением
-    try:
-        os.chmod(path, stat.S_IWRITE)
-        func(path)
-    except OSError:
-        pass
-
-
-def _rmtree(path: str) -> None:
-    if sys.version_info >= (3, 12):
-        shutil.rmtree(path, onexc=_rm_readonly)
-    else:
-        shutil.rmtree(path, onerror=_rm_readonly)
-
-
 def reset(name: str) -> None:
-    """Сброс списка до «заводского»: клон оригинального репозитория Flowseal во временную
-    папку и копирование оттуда файла. Блокирующая функция - вызывать из потока."""
+    """Сброс списка до «заводского»: скачать файл из оригинального репозитория Flowseal
+    (curl, без git и без клонирования). Блокирующая функция - вызывать из потока."""
     target = _path(name)
-    tmp = tempfile.mkdtemp(prefix="kzapret_")
+    url = f"{paths.ZAPRET_RAW_URL}/lists/{urllib.parse.quote(target.name)}"
     try:
-        try:
-            p = subprocess.run(
-                ["git", "clone", "--depth", "1", "--quiet", paths.ZAPRET_REPO, tmp],
-                capture_output=True, text=True, errors="replace",
-                creationflags=_NO_WINDOW, timeout=180,
-            )
-        except FileNotFoundError as exc:
-            raise ListError(t("git is not installed or not in PATH.")) from exc
-        except subprocess.TimeoutExpired as exc:
-            raise ListError(t("git clone failed: {err}", err="timeout")) from exc
-        if p.returncode != 0:
-            err = (p.stderr or p.stdout or "").strip().splitlines()
-            raise ListError(t("git clone failed: {err}", err=err[-1] if err else p.returncode))
-        src = Path(tmp) / "lists" / target.name
-        if not src.is_file():
-            raise ListError(t("{name} does not exist in the original repository.", name=target.name))
-        shutil.copyfile(src, target)
-    finally:
-        _rmtree(tmp)
+        data = net.fetch_bytes(url, timeout=30)
+    except net.NetError as exc:
+        if exc.not_found:
+            raise ListError(t("{name} does not exist in the original repository.",
+                              name=target.name)) from exc
+        raise ListError(t("Download failed: {err}", err=exc)) from exc
+    try:
+        target.write_bytes(data)
+    except OSError as exc:
+        raise ListError(str(exc)) from exc

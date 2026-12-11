@@ -46,16 +46,14 @@ def _choose_language(cfg: config.Config) -> None:
 def _ensure_repos() -> bool:
     ok = True
     if not zapret_manager.installed():
-        _p(t("Cloning zapret-discord-youtube ..."))
-        if not updates.clone(paths.ZAPRET_REPO, paths.ZAPRET_DIR, _p):
-            _p(t("[!] Could not clone zapret."))
+        if not updates.install_zapret(_p):
+            _p(t("[!] Could not download zapret."))
             ok = False
     else:
         _p(t("zapret already present."))
     if not proxy_manager.installed():
-        _p(t("Cloning tg-ws-proxy ..."))
-        if not updates.clone(paths.PROXY_REPO, paths.PROXY_DIR, _p):
-            _p(t("[!] Could not clone tg-ws-proxy."))
+        if not updates.install_proxy(_p):
+            _p(t("[!] Could not download tg-ws-proxy."))
             ok = False
     else:
         _p(t("tg-ws-proxy already present."))
@@ -63,12 +61,9 @@ def _ensure_repos() -> bool:
 
 
 def _ensure_proxy_deps() -> None:
-    py = paths.python_for_proxy()
-    check = subprocess.run([py, "-c", "import cryptography"],
-                           capture_output=True, creationflags=_NO_WINDOW)
-    if check.returncode != 0:
-        _p(t("Installing cryptography for the proxy ..."))
-        subprocess.run([py, "-m", "pip", "install", "cryptography"], creationflags=_NO_WINDOW)
+    # зависимости прокси могли дописаться в requirements.txt - ставим всё из файла в venv
+    updates.sync_local_requirements(_p)
+    updates.install_requirements(_p)
 
 
 def _remove_zapret_service_if_present() -> None:

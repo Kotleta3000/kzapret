@@ -14,11 +14,17 @@ below. Launch once — both tools come up automatically.
 ## Run
 
 1. Put the `kzapret` folder anywhere (path without non-ASCII characters).
-2. Requires [Python 3.8+](https://python.org) and `git`.
-3. Run **`kzapret.bat`** (it requests administrator rights — needed by winws/WinDivert).
+2. Run **`kzapret.bat`** (it requests administrator rights — needed by winws/WinDivert).
+   On launch it checks the environment and fixes what is missing:
+   - `git` or `curl` (curl ships with Windows 10 1803+; if neither exists, curl is downloaded into `tools\curl`);
+   - Python 3.8+ — if absent, a private copy is installed into `.python\` (no PATH changes, nothing system-wide),
+     then the `.venv` is created and packages from `requirements.txt` are installed
+     (they are re-synced automatically whenever `requirements.txt` changes).
+
+kzapret no longer needs `git`: repositories are downloaded as zip archives with `curl`.
 
 **First run** automatically:
-- clones the repos into `zapret/` and `tg-ws-proxy/`;
+- downloads the repos into `zapret/` and `tg-ws-proxy/`;
 - runs the zapret tests (standard / all configs) and offers the best config as "auto"
   (you can decline and pick your own);
 - asks about game filter and ipset;
@@ -26,7 +32,16 @@ below. Launch once — both tools come up automatically.
 - asks whether to add kzapret to Windows autostart;
 - shows the available commands.
 
-On every later launch kzapret checks both tools for updates on GitHub.
+On every later launch kzapret checks GitHub for updates, in this order:
+1. **kzapret** itself — if newer (`__version__` in `kzapret/__init__.py`), offers to update and restarts;
+2. **zapret** and **tg-ws-proxy** — if newer, offers to update. tg-ws-proxy has no `requirements.txt`
+   (its dependencies are in `pyproject.toml`, including GUI libraries), so kzapret reads what `proxy/*.py`
+   actually imports, adds missing packages to `requirements.txt` and installs them into the venv on update.
+
+Updates keep your files: edited files are only replaced when upstream changed them too
+(your version is saved as `*.kzapret.bak`); `kzapret.json`, `logs/`, `ipset-all.txt`, `*-user.txt`,
+game filter / YouTube WS flags are never overwritten. A folder with `.git` (a development checkout)
+is not self-updated — use `git pull` there.
 
 ## Language
 
@@ -55,7 +70,7 @@ matches); there is also a ghost suggestion (accept with →) and a hint line.
 | `/zapret update-ipset` | download the latest ipset list (like `service.bat` → *Update IPSet List*) |
 | `/zapret update-hosts` | update the system `hosts` file (like `service.bat` → *Update Hosts File*) |
 | `/zapret test` | run tests, find the best config |
-| `/zapret update` | update (git pull) |
+| `/zapret update` | update (download from GitHub; zapret is stopped and restarted around it) |
 | `/zapret domainlists` | open domain lists editor |
 
 ### tg-ws-proxy
@@ -69,7 +84,7 @@ matches); there is also a ghost suggestion (accept with →) and a hint line.
 | `/tg-ws-proxy open` | open the link (add to Telegram) |
 | `/tg-ws-proxy port <number>` | change port (default 1443) |
 | `/tg-ws-proxy secret <hex\|new>` | set/regenerate the secret |
-| `/tg-ws-proxy update` | update (git pull) |
+| `/tg-ws-proxy update` | update and install its new packages into the venv |
 
 Aliases: `/tg`, `/tgwsproxy` → `/tg-ws-proxy`; `/z` → `/zapret`.
 
@@ -77,7 +92,8 @@ Aliases: `/tg`, `/tgwsproxy` → `/tg-ws-proxy`; `/z` → `/zapret`.
 | Command | Description |
 |---|---|
 | `/kzapret autostart <on\|off\|status>` | autostart at Windows logon |
-| `/kzapret update` | check updates for both tools |
+| `/kzapret update` | check updates for kzapret, zapret and tg-ws-proxy |
+| `/kzapret upgrade` | update kzapret itself and restart |
 | `/kzapret lang <en\|ru>` | interface language |
 | `/kzapret status` | overall state |
 | `/clear` | clear logs (or `Ctrl+L`) |

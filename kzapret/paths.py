@@ -17,7 +17,15 @@ VENV_PY = VENV_DIR / "Scripts" / "python.exe"
 CONFIG_FILE = ROOT / "kzapret.json"
 LOG_DIR = ROOT / "logs"
 
-# Репозитории Flowseal
+REQUIREMENTS_FILE = ROOT / "requirements.txt"
+KZAPRET_MANIFEST = ROOT / ".kzapret_manifest.json"
+
+# Репозитории
+KZAPRET_REPO = "https://github.com/Kotleta3000/kzapret"
+KZAPRET_RAW_URL = "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main"
+ZAPRET_VERSION_URL = (
+    "https://raw.githubusercontent.com/Kotleta3000/kzapret/HEAD/kzapret/__init__.py"
+)
 ZAPRET_REPO = "https://github.com/Flowseal/zapret-discord-youtube"
 PROXY_REPO = "https://github.com/Flowseal/tg-ws-proxy"
 
@@ -35,6 +43,7 @@ TEST_SCRIPT = ZAPRET_UTILS / "test zapret.ps1"
 TARGETS_FILE = ZAPRET_UTILS / "targets.txt"
 TEST_RESULTS_DIR = ZAPRET_UTILS / "test results"
 ZAPRET_VERSION_FILE = ZAPRET_DIR / ".service" / "version.txt"
+ZAPRET_MANIFEST = ZAPRET_DIR / ".kzapret_manifest.json"
 
 # Списки IP zapret обновляются с этого URL (см. service.bat :ipset_update)
 IPSET_SERVICE_URL = (
@@ -46,6 +55,7 @@ HOSTS_SERVICE_URL = (
     "/refs/heads/main/.service/hosts"
 )
 HOSTS_FILE = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "drivers" / "etc" / "hosts"
+ZAPRET_RAW_URL = "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main"
 ZAPRET_VERSION_URL = (
     "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube"
     "/main/.service/version.txt"
@@ -54,6 +64,7 @@ ZAPRET_VERSION_URL = (
 # --- tg-ws-proxy внутренние пути ---
 PROXY_ENTRY = PROXY_DIR / "proxy" / "tg_ws_proxy.py"
 PROXY_VERSION_FILE = PROXY_DIR / "proxy" / "__init__.py"
+PROXY_MANIFEST = PROXY_DIR / ".kzapret_manifest.json"
 PROXY_LATEST_API = "https://api.github.com/repos/Flowseal/tg-ws-proxy/releases/latest"
 
 
@@ -62,3 +73,8 @@ def python_for_proxy() -> str:
     if VENV_PY.exists():
         return str(VENV_PY)
     return sys.executable
+
+
+def archive_url(repo: str) -> str:
+    """zip-архив ветки по умолчанию (HEAD) - вместо git clone / git pull."""
+    return repo.rstrip("/") + "/archive/HEAD.zip"

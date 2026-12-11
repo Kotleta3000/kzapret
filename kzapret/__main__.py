@@ -44,23 +44,43 @@ def _print_help_console() -> None:
     print("=" * 64)
 
 
+def _offer(info: updates.UpdateInfo, apply_fn) -> bool:
+    """Печатает результат проверки; при наличии обновления спрашивает и ставит.
+    Возвращает True, если обновление установлено."""
+    if info.error:
+        print(f"  {info.name}: {info.error}")
+        return False
+    if info.note:
+        print(f"  {info.name}: {info.note}")
+        return False
+    if not info.has_update:
+        print(t("  {name}: up to date ({current}).", name=info.name, current=info.current))
+        return False
+    print(t("  {name}: new version {current} -> {latest}",
+            name=info.name, current=info.current, latest=info.latest))
+    ans = input(t("  Update {name}?", name=info.name) + " [Y/n]: ").strip().lower()
+    if ans not in ("", "y", "yes", "д", "да"):
+        return False
+    ok = apply_fn(lambda m: print("    " + m))
+    print(t("  Updated.") if ok else t("  Update failed."))
+    return bool(ok)
+
+
 def _check_updates_console(cfg: config.Config) -> None:
-    print(t("Checking updates (GitHub Flowseal)..."), flush=True)
-    for info, apply_fn in (
-        (updates.check_zapret(), updates.update_zapret),
-        (updates.check_proxy(), updates.update_proxy),
-    ):
-        if info.error:
-            print(f"  {info.name}: {info.error}")
-        elif info.has_update:
-            print(t("  {name}: new version {current} -> {latest}",
-                    name=info.name, current=info.current, latest=info.latest))
-            ans = input(t("  Update {name}?", name=info.name) + " [Y/n]: ").strip().lower()
-            if ans in ("", "y", "yes", "д", "да"):
-                ok = apply_fn(lambda m: print("    " + m))
-                print(t("  Updated.") if ok else t("  Update failed."))
-        else:
-            print(t("  {name}: up to date ({current}).", name=info.name, current=info.current))
+    print(t("Checking updates (GitHub)..."), flush=True)
+
+    # 1. сам kzapret
+    if _offer(updates.check_kzapret(), updates.update_kzapret):
+        print(t("kzapret updated. Restarting..."), flush=True)
+        sys.exit(updates.EXIT_RESTART)
+
+    # 2. zapret и tg-ws-proxy (при обновлении прокси - новые пакеты в venv)
+    _offer(updates.check_zapret(), updates.update_zapret)
+    _offer(updates.check_proxy(lambda m: print("    " + m)), updates.update_proxy)
+
+    # requirements.txt мог быть заменён при обновлении kzapret - вернуть зависимости прокси
+    if updates.sync_local_requirements(lambda m: print("    " + m)):
+        updates.install_requirements(lambda m: print("    " + m))
 
 
 def _run() -> None:
@@ -93,7 +113,11 @@ def _run() -> None:
     elif not args.auto:
         _check_updates_console(cfg)
 
-    KzapretApp(cfg, autostart_on_mount=True, boot_mode=args.auto).run()
+    app = KzapretApp(cfg, autostart_on_mount=True, boot_mode=args.auto)
+    app.run()
+    if app.restart_requested:
+        print(t("kzapret updated. Restarting..."), flush=True)
+        sys.exit(updates.EXIT_RESTART)
 
 
 def main() -> None:

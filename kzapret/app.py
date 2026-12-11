@@ -119,6 +119,7 @@ class KzapretApp(App):
         self.zapret = zapret_manager.ZapretRuntime()
         self.proxy = proxy_manager.ProxyRuntime()
         self.configs: List[str] = zapret_manager.list_configs()
+        self.restart_requested = False  # kzapret обновил сам себя -> __main__ выйдет с кодом 75
 
     def refresh_configs(self) -> None:
         """Перечитать список стратегий (general*.bat) из папки zapret."""
@@ -559,9 +560,14 @@ class KzapretApp(App):
             await self._zapret_start(None)
 
     async def _update_zapret(self) -> None:
+        was_running = self.zapret.running
+        if was_running:
+            await self.zapret.stop()  # winws держит файлы bin/ - иначе их не заменить
         ok = await asyncio.to_thread(updates.update_zapret, self.sys)
         self.refresh_configs()
         self.sys_ok(t("zapret updated.")) if ok else self.sys_err(t("zapret update failed."))
+        if was_running:
+            await self._zapret_start(None)
 
     # ---------- tg-ws-proxy ----------
     async def _proxy_start(self) -> None:
@@ -670,13 +676,27 @@ class KzapretApp(App):
             self.sys_ok(t("(copied to clipboard)"))
 
     async def _update_proxy(self) -> None:
+        was_running = self.proxy.running
+        if was_running:
+            await self.proxy.stop()  # pip не должен менять пакеты под работающим прокси
         ok = await asyncio.to_thread(updates.update_proxy, self.sys)
         self.sys_ok(t("tg-ws-proxy updated.")) if ok else self.sys_err(t("tg-ws-proxy update failed."))
+        if was_running:
+            await self._proxy_start()
+
+    async def _upgrade_kzapret(self) -> None:
+        ok = await asyncio.to_thread(updates.update_kzapret, self.sys)
+        if not ok:
+            self.sys_err(t("kzapret update failed."))
+            return
+        self.sys_ok(t("kzapret updated. Restarting..."))
+        self.restart_requested = True
+        await self.action_quit_app()
 
     # ---------- kzapret ----------
     async def _cmd_kzapret(self, args: List[str]) -> None:
         if not args:
-            self.sys_err(t("Specify: autostart|update|status|lang"))
+            self.sys_err(t("Specify: autostart|update|upgrade|status|lang"))
             return
         sub = args[0].lower()
         rest = args[1:]
@@ -701,6 +721,9 @@ class KzapretApp(App):
         elif sub == "update":
             self.sys(t("Checking updates..."))
             self._spawn(self._check_updates())
+        elif sub == "upgrade":
+            self.sys(t("Updating kzapret..."))
+            self._spawn(self._upgrade_kzapret())
         elif sub == "status":
             self._cmd_status()
         elif sub == "lang":
@@ -723,16 +746,21 @@ class KzapretApp(App):
                    pv=proxy_manager.version()))
 
     async def _check_updates(self) -> None:
-        zi = await asyncio.to_thread(updates.check_zapret)
-        pi = await asyncio.to_thread(updates.check_proxy)
-        for info in (zi, pi):
+        # 1. kzapret, 2. zapret и tg-ws-proxy (в том же порядке, что и при запуске)
+        infos = [await asyncio.to_thread(updates.check_kzapret),
+                 await asyncio.to_thread(updates.check_zapret),
+                 await asyncio.to_thread(updates.check_proxy, self.sys)]
+        cmds = {"kzapret": "/kzapret upgrade", "zapret": "/zapret update",
+                "tg-ws-proxy": "/tg-ws-proxy update"}
+        for info in infos:
             if info.error:
                 self.sys_err(t("{name}: {error}", name=info.name, error=info.error))
+            elif info.note:
+                self.sys(f"{info.name}: {info.note}")
             elif info.has_update:
-                cmd = "/zapret update" if info.name == "zapret" else "/tg-ws-proxy update"
                 self.sys(t("{name}: update available {current} -> {latest}. Command: {cmd}",
-                           name=info.name, current=info.current, latest=info.latest, cmd=cmd),
-                         style=ST_WARN)
+                           name=info.name, current=info.current, latest=info.latest,
+                           cmd=cmds[info.name]), style=ST_WARN)
             else:
                 self.sys_ok(t("{name}: up to date ({current}).", name=info.name, current=info.current))
 
